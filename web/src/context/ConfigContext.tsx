@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, type ReactNode } from 'react';
-import { loadConfig, saveConfig, isGeminiConfigured, isGroqConfigured, isAnyAiConfigured, isSupabaseConfigured, type StoredConfig } from '../services/config';
+import { loadConfig, saveConfig, isGeminiConfigured, isGroqConfigured, isOpenRouterConfigured, isAnyAiConfigured, isSupabaseConfigured, type StoredConfig } from '../services/config';
 import { refreshClient } from '../services/supabase';
 
 interface ConfigContextValue {
@@ -7,16 +7,18 @@ interface ConfigContextValue {
   isLoading: boolean;
   isGeminiReady: boolean;
   isGroqReady: boolean;
+  isOpenRouterReady: boolean;
   isAiReady: boolean;
   isSupabaseReady: boolean;
   updateConfig: (cfg: StoredConfig) => void;
 }
 
 const ConfigContext = createContext<ConfigContextValue>({
-  config: { geminiApiKey: '', groqApiKey: '', supabaseUrl: '', supabaseAnonKey: '' },
+  config: { geminiApiKey: '', groqApiKey: '', openRouterApiKey: '', supabaseUrl: '', supabaseAnonKey: '' },
   isLoading: true,
   isGeminiReady: false,
   isGroqReady: false,
+  isOpenRouterReady: false,
   isAiReady: false,
   isSupabaseReady: false,
   updateConfig: () => {},
@@ -44,6 +46,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     isLoading,
     isGeminiReady: isGeminiConfigured(config),
     isGroqReady: isGroqConfigured(config),
+    isOpenRouterReady: isOpenRouterConfigured(config),
     isAiReady: isAnyAiConfigured(config),
     isSupabaseReady: isSupabaseConfigured(config),
     updateConfig,

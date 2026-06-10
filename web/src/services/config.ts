@@ -3,6 +3,7 @@ const STORAGE_KEY = 'spaceai_config';
 export interface StoredConfig {
   geminiApiKey: string;
   groqApiKey: string;
+  openRouterApiKey: string;
   supabaseUrl: string;
   supabaseAnonKey: string;
 }
@@ -10,6 +11,7 @@ export interface StoredConfig {
 const EMPTY: StoredConfig = {
   geminiApiKey: '',
   groqApiKey: '',
+  openRouterApiKey: '',
   supabaseUrl: '',
   supabaseAnonKey: '',
 };
@@ -32,16 +34,32 @@ export function loadConfig(): StoredConfig {
   const envFallback: StoredConfig = {
     geminiApiKey: getEnv('EXPO_PUBLIC_GEMINI_API_KEY') || getEnv('VITE_GEMINI_API_KEY'),
     groqApiKey: getEnv('EXPO_PUBLIC_GROQ_API_KEY') || getEnv('VITE_GROQ_API_KEY'),
+    openRouterApiKey: getEnv('VITE_OPENROUTER_API_KEY'),
     supabaseUrl: getEnv('EXPO_PUBLIC_SUPABASE_URL') || getEnv('VITE_SUPABASE_URL'),
     supabaseAnonKey: getEnv('EXPO_PUBLIC_SUPABASE_ANON_KEY') || getEnv('VITE_SUPABASE_ANON_KEY'),
   };
+  let finalConfig = envFallback;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return envFallback;
-    return { ...envFallback, ...JSON.parse(raw) };
-  } catch {
-    return envFallback;
+    if (raw) {
+      finalConfig = { ...envFallback, ...JSON.parse(raw) };
+    }
+  } catch (e) {
+    // Ignore JSON parse errors
   }
+
+  // Sanitize Supabase URL to prevent "Invalid path specified" errors
+  if (finalConfig.supabaseUrl) {
+    finalConfig.supabaseUrl = finalConfig.supabaseUrl
+      .trim()
+      .replace(/\/+$/, '') // Remove trailing slashes
+      .replace(/\/(rest|auth)\/v1\/?$/, ''); // Remove /rest/v1 or /auth/v1 if included
+  }
+  if (finalConfig.supabaseAnonKey) {
+    finalConfig.supabaseAnonKey = finalConfig.supabaseAnonKey.trim();
+  }
+
+  return finalConfig;
 }
 
 export function saveConfig(cfg: StoredConfig): void {
@@ -65,8 +83,13 @@ export function isGroqConfigured(cfg?: StoredConfig): boolean {
   return isConfigured(c.groqApiKey);
 }
 
+export function isOpenRouterConfigured(cfg?: StoredConfig): boolean {
+  const c = cfg ?? loadConfig();
+  return isConfigured(c.openRouterApiKey);
+}
+
 export function isAnyAiConfigured(cfg?: StoredConfig): boolean {
-  return isGeminiConfigured(cfg) || isGroqConfigured(cfg);
+  return isGeminiConfigured(cfg) || isGroqConfigured(cfg) || isOpenRouterConfigured(cfg);
 }
 
 export function isSupabaseConfigured(cfg?: StoredConfig): boolean {

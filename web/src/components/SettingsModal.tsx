@@ -11,10 +11,11 @@ interface SettingsModalProps {
 
 export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const { user, isGuest, signOut } = useAuth();
-  const { config, isGeminiReady, isGroqReady, isSupabaseReady, updateConfig } = useConfig();
+  const { config, isGeminiReady, isGroqReady, isOpenRouterReady, isSupabaseReady, updateConfig } = useConfig();
 
   const [geminiKey, setGeminiKey] = useState(config.geminiApiKey);
   const [groqKey, setGroqKey] = useState(config.groqApiKey);
+  const [openRouterKey, setOpenRouterKey] = useState(config.openRouterApiKey);
   const [supabaseUrl, setSupabaseUrl] = useState(config.supabaseUrl);
   const [supabaseAnonKey, setSupabaseAnonKey] = useState(config.supabaseAnonKey);
   
@@ -26,6 +27,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     if (isOpen) {
       setGeminiKey(config.geminiApiKey);
       setGroqKey(config.groqApiKey);
+      setOpenRouterKey(config.openRouterApiKey);
       setSupabaseUrl(config.supabaseUrl);
       setSupabaseAnonKey(config.supabaseAnonKey);
       setStatus('');
@@ -64,6 +66,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     updateConfig({
       geminiApiKey: geminiKey.trim(),
       groqApiKey: groqKey.trim(),
+      openRouterApiKey: openRouterKey.trim(),
       supabaseUrl: sUrl,
       supabaseAnonKey: sKey,
     });
@@ -150,6 +153,24 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   placeholder="gsk_..."
                   value={groqKey}
                   onChange={(e) => setGroqKey(e.target.value)}
+                  autoComplete="off"
+                />
+              </div>
+
+              {/* OpenRouter */}
+              <div className="settings-input-group">
+                <div className="settings-label-row">
+                  <label>OpenRouter API Key (Free Models)</label>
+                  <span className={`settings-badge ${isOpenRouterReady ? 'settings-badge--active' : 'settings-badge--inactive'}`}>
+                    {isOpenRouterReady ? 'Ready' : 'Missing'}
+                  </span>
+                </div>
+                <input
+                  type="password"
+                  className="glass-input"
+                  placeholder="sk-or-v1-..."
+                  value={openRouterKey}
+                  onChange={(e) => setOpenRouterKey(e.target.value)}
                   autoComplete="off"
                 />
               </div>

@@ -6,6 +6,25 @@ import { db, type ChatMessage, type Conversation } from '../services/supabase';
 import { useAuth } from '../context/AuthContext';
 import { useConfig } from '../context/ConfigContext';
 import { motion } from 'motion/react';
+import * as pdfjsLib from 'pdfjs-dist';
+// Use Vite's worker loader to reliably load the local worker
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
+
+// Configure PDF.js worker
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+
+async function extractTextFromPDF(file: File): Promise<string> {
+  const arrayBuffer = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  let fullText = '';
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const page = await pdf.getPage(i);
+    const textContent = await page.getTextContent();
+    const pageText = textContent.items.map((item: any) => item.str).join(' ');
+    fullText += pageText + '\n';
+  }
+  return fullText;
+}
 
 function uid() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
@@ -24,7 +43,7 @@ interface ChatViewProps {
 
 export default function ChatView({ conversationId, onToggleSidebar, onOpenSettings, onConversationCreated }: ChatViewProps) {
   const { user, isGuest } = useAuth();
-  const { isAiReady, isGeminiReady, isGroqReady } = useConfig();
+  const { isAiReady, isGeminiReady, isGroqReady, isOpenRouterReady } = useConfig();
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
@@ -39,7 +58,11 @@ export default function ChatView({ conversationId, onToggleSidebar, onOpenSettin
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
 
-  const currentModelReady = model === 'gemini-2.5-flash' ? isGeminiReady : isGroqReady;
+  const currentModelReady = model === 'gemini-2.5-flash' 
+    ? isGeminiReady 
+    : model.startsWith('openrouter-') 
+      ? isOpenRouterReady 
+      : isGroqReady;
 
   // Load conversation when ID changes
   useEffect(() => {
@@ -93,27 +116,35 @@ export default function ChatView({ conversationId, onToggleSidebar, onOpenSettin
     setShowScrollBtn(distFromBottom > 200);
   };
 
-  const toggleModel = () => {
-    setModel((prev) => (prev === 'gemini-2.5-flash' ? 'llama-3' : 'gemini-2.5-flash'));
-  };
-
   const handleSend = async () => {
     if ((!input.trim() && files.length === 0) || !user) return;
 
     let userText = input.trim();
     if (files.length > 0) {
-      try {
-        const fileContents = await Promise.all(
-          files.map(async (file) => {
-            const text = await file.text();
+      const fileContents = await Promise.all(
+        files.map(async (file) => {
+          try {
+            let text = '';
+            if (file.type === 'application/pdf' || file.name.endsWith('.pdf')) {
+              text = await extractTextFromPDF(file);
+            } else if (file.type.startsWith('text/') || file.type === 'application/json' || file.name.match(/\.(md|csv|js|ts|tsx|jsx|html|css|txt)$/i)) {
+              text = await file.text();
+            } else {
+              text = `[Binary/Media File Uploaded: ${file.name} - The system currently only extracts text, so this binary content cannot be read directly.]`;
+            }
+            // Remove null bytes (\x00) which crash PostgreSQL
+            text = text.replace(/\0/g, '');
             return `\n\n--- Document: ${file.name} ---\n${text}\n--- End of Document ---`;
-          })
-        );
-        userText += fileContents.join('');
-      } catch (err) {
-        console.error("Failed to read files", err);
-      }
+          } catch (err) {
+            console.error(`Failed to read file ${file.name}`, err);
+            return `\n\n--- Document: ${file.name} ---\n[Error reading file contents]\n--- End of Document ---`;
+          }
+        })
+      );
+      userText += fileContents.join('');
     }
+
+    if (!userText.trim()) return;
 
     setInput('');
     setFiles([]);
@@ -223,13 +254,29 @@ export default function ChatView({ conversationId, onToggleSidebar, onOpenSettin
           </div>
         </div>
 
-        <button 
-          className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#3d81e3]/10 border border-[#3d81e3]/20 hover:bg-[#3d81e3]/20 transition-colors text-xs font-semibold text-[#3d81e3]"
-          onClick={toggleModel}
-        >
-          <span className="w-2 h-2 rounded-full bg-[#3d81e3] animate-pulse" />
-          {model === 'gemini-2.5-flash' ? 'Gemini 2.5 Flash' : 'Llama 3'}
-        </button>
+        <div className="relative flex items-center">
+          <div className="absolute left-3 w-2 h-2 rounded-full bg-[#3d81e3] animate-pulse pointer-events-none" />
+          <select 
+            className="appearance-none pl-7 pr-8 py-1.5 rounded-full bg-[#3d81e3]/10 border border-[#3d81e3]/20 hover:bg-[#3d81e3]/20 transition-colors text-xs font-semibold text-[#3d81e3] cursor-pointer outline-none focus:ring-2 focus:ring-[#3d81e3]/50"
+            value={model}
+            onChange={(e) => setModel(e.target.value as ModelType)}
+          >
+            <optgroup label="Google">
+              <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
+            </optgroup>
+            <optgroup label="Groq">
+              <option value="llama-3">Llama 3 70B</option>
+            </optgroup>
+            <optgroup label="OpenRouter (Free)">
+              <option value="openrouter-llama3-8b-free">Llama 3.3 70B (Free)</option>
+              <option value="openrouter-gemma-7b-free">Gemma 4 31B (Free)</option>
+              <option value="openrouter-mistral-7b-free">Dolphin Mistral 24B (Free)</option>
+            </optgroup>
+          </select>
+          <div className="absolute right-2 pointer-events-none opacity-60">
+            <ArrowDown size={14} />
+          </div>
+        </div>
       </header>
 
       {/* Setup Banners */}
@@ -259,8 +306,10 @@ export default function ChatView({ conversationId, onToggleSidebar, onOpenSettin
           className="m-4 p-3 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-200 text-sm text-center z-10"
         >
           {model === 'gemini-2.5-flash'
-            ? 'Gemini key missing — click the model badge to switch to Llama 3.'
-            : 'Groq key missing — click the model badge to switch to Gemini.'}
+            ? 'Gemini key missing — switch to another model or update Settings.'
+            : model.startsWith('openrouter-')
+              ? 'OpenRouter key missing — switch to another model or update Settings.'
+              : 'Groq key missing — switch to another model or update Settings.'}
         </motion.div>
       )}
 
@@ -410,7 +459,6 @@ export default function ChatView({ conversationId, onToggleSidebar, onOpenSettin
                 }}
                 onKeyDown={handleKeyDown}
                 rows={1}
-                maxLength={4000}
               />
             </div>
             <button
