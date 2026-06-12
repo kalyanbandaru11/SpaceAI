@@ -10,9 +10,10 @@ export interface Message {
 export type ModelType = 
   | 'gemini-2.5-flash' 
   | 'llama-3'
-  | 'openrouter-llama3-8b-free'
-  | 'openrouter-gemma-7b-free'
-  | 'openrouter-mistral-7b-free';
+  | 'openrouter-gemma-free'
+  | 'openrouter-nemotron-free'
+  | 'openrouter-gptoss-free'
+  | 'ollama-local';
 
 const GEMINI_MODEL_ID = 'gemini-2.5-flash';
 
@@ -23,6 +24,9 @@ export const aiService = {
     }
     if (model.startsWith('openrouter-')) {
       return this.sendToOpenRouter(model, history);
+    }
+    if (model === 'ollama-local') {
+      return this.sendToOllama(history);
     }
     return this.sendToGroq(history);
   },
@@ -64,14 +68,13 @@ export const aiService = {
       role: msg.role,
       content: msg.content,
     }));
-    
     const orModelMap: Record<string, string> = {
-      'openrouter-llama3-8b-free': 'meta-llama/llama-3.3-70b-instruct:free',
-      'openrouter-gemma-7b-free': 'google/gemma-4-31b-it:free',
-      'openrouter-mistral-7b-free': 'cognitivecomputations/dolphin-mistral-24b-venice-edition:free'
+      'openrouter-gemma-free': 'google/gemma-4-31b-it:free',
+      'openrouter-nemotron-free': 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+      'openrouter-gptoss-free': 'openai/gpt-oss-20b:free'
     };
     
-    const actualModel = orModelMap[modelId] || 'meta-llama/llama-3.3-70b-instruct:free';
+    const actualModel = orModelMap[modelId] || 'google/gemma-4-31b-it:free';
 
     const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
@@ -122,5 +125,36 @@ export const aiService = {
       throw new Error(data.error.message || 'Error from Groq API');
     }
     return data.choices?.[0]?.message?.content || '';
+  },
+
+  async sendToOllama(history: Message[]): Promise<string> {
+    const messages = history.map((msg) => ({
+      role: msg.role,
+      content: msg.content,
+    }));
+
+    try {
+      const response = await fetch('http://localhost:11434/api/chat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'llama3', // Defaulting to llama3, the most common Ollama model
+          messages,
+          stream: false,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Ollama returned status ${response.status}`);
+      }
+
+      const data = await response.json();
+      return data.message?.content || '';
+    } catch (error) {
+      console.error('Ollama connection error:', error);
+      throw new Error('Could not connect to Ollama. Make sure Ollama is installed and running on your computer.');
+    }
   },
 };

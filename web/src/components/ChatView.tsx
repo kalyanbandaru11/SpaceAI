@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
-import { Send, Menu, Bot, Sparkles, ArrowDown, Plus, X, FileText } from 'lucide-react';
+import { Send, Menu, Bot, Sparkles, ArrowDown, Plus, X, FileText, Reply, Copy, Check } from 'lucide-react';
 import { aiService, type ModelType, type Message } from '../services/aiService';
 import { db, type ChatMessage, type Conversation } from '../services/supabase';
 import { useAuth } from '../context/AuthContext';
@@ -52,6 +52,7 @@ export default function ChatView({ conversationId, onToggleSidebar, onOpenSettin
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatContainerRef = useRef<HTMLDivElement>(null);
@@ -114,6 +115,28 @@ export default function ChatView({ conversationId, onToggleSidebar, onOpenSettin
     if (!el) return;
     const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     setShowScrollBtn(distFromBottom > 200);
+  };
+
+  const handleCopy = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 2000);
+    } catch (err) {
+      console.error('Failed to copy text', err);
+    }
+  };
+
+  const handleReply = (text: string) => {
+    const snippet = text.length > 150 ? text.substring(0, 150) + '...' : text;
+    const quote = `> ${snippet.replace(/\n/g, '\n> ')}\n\n`;
+    setInput((prev) => (prev ? prev + '\n\n' + quote : quote));
+    setTimeout(() => {
+      if (inputRef.current) {
+        inputRef.current.focus();
+        inputRef.current.scrollTop = inputRef.current.scrollHeight;
+      }
+    }, 50);
   };
 
   const handleSend = async () => {
@@ -268,9 +291,12 @@ export default function ChatView({ conversationId, onToggleSidebar, onOpenSettin
               <option value="llama-3">Llama 3 70B</option>
             </optgroup>
             <optgroup label="OpenRouter (Free)">
-              <option value="openrouter-llama3-8b-free">Llama 3.3 70B (Free)</option>
-              <option value="openrouter-gemma-7b-free">Gemma 4 31B (Free)</option>
-              <option value="openrouter-mistral-7b-free">Dolphin Mistral 24B (Free)</option>
+              <option value="openrouter-gemma-free">Gemma 4 31B (Free)</option>
+              <option value="openrouter-nemotron-free">Nemotron Nano 30B (Free)</option>
+              <option value="openrouter-gptoss-free">GPT-OSS 20B (Free)</option>
+            </optgroup>
+            <optgroup label="Local (Unlimited)">
+              <option value="ollama-local">Ollama (Llama 3)</option>
             </optgroup>
           </select>
           <div className="absolute right-2 pointer-events-none opacity-60">
@@ -333,7 +359,7 @@ export default function ChatView({ conversationId, onToggleSidebar, onOpenSettin
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.3, delay: Math.min(i * 0.05, 0.5) }}
               key={msg.id}
-              className={`flex gap-4 ${isUser ? 'justify-end' : 'justify-start'}`}
+              className={`flex gap-4 ${isUser ? 'justify-end' : 'justify-start'} group`}
             >
               {!isUser && (
                 <div className="w-8 h-8 rounded-full bg-[#3d81e3]/20 border border-[#3d81e3]/30 flex flex-shrink-0 items-center justify-center text-[#3d81e3] mt-1">
@@ -368,6 +394,25 @@ export default function ChatView({ conversationId, onToggleSidebar, onOpenSettin
                   <ReactMarkdown>{msg.content}</ReactMarkdown>
                 )}
               </div>
+              {!isUser && (
+                <div className="flex flex-row items-end opacity-0 group-hover:opacity-100 transition-opacity pb-2 gap-1">
+                  <button 
+                    className="flex items-center gap-1.5 text-xs text-white/50 hover:text-white transition-colors py-1.5 px-2.5 rounded-lg hover:bg-white/10"
+                    onClick={() => handleCopy(msg.id, msg.content)}
+                    aria-label="Copy this message"
+                  >
+                    {copiedId === msg.id ? <Check size={14} className="text-green-400" /> : <Copy size={14} />} 
+                    {copiedId === msg.id ? 'Copied' : 'Copy'}
+                  </button>
+                  <button 
+                    className="flex items-center gap-1.5 text-xs text-white/50 hover:text-white transition-colors py-1.5 px-2.5 rounded-lg hover:bg-white/10"
+                    onClick={() => handleReply(msg.content)}
+                    aria-label="Reply to this message"
+                  >
+                    <Reply size={14} /> Reply
+                  </button>
+                </div>
+              )}
             </motion.div>
           );
         })}
