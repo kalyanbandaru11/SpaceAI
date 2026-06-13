@@ -6,6 +6,7 @@ import { db, type ChatMessage, type Conversation } from '../services/supabase';
 import { useAuth } from '../context/AuthContext';
 import { useConfig } from '../context/ConfigContext';
 import { motion } from 'motion/react';
+import ThinkingIndicator from './ThinkingIndicator';
 import * as pdfjsLib from 'pdfjs-dist';
 // Use Vite's worker loader to reliably load the local worker
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
@@ -212,7 +213,34 @@ export default function ChatView({ conversationId, onToggleSidebar, onOpenSettin
     try {
       setIsLoading(true);
       const history: Message[] = [...messages, userMsg].map((m) => ({ role: m.role, content: m.content }));
-      const responseText = await aiService.sendMessage(model, history);
+
+      const HIGH_DEMAND_MSG = 'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.';
+      const MAX_RETRIES = 10;
+      const RETRY_DELAY_MS = 3000;
+
+      let responseText = '';
+      let attempts = 0;
+
+      while (attempts < MAX_RETRIES) {
+        attempts++;
+        try {
+          responseText = await aiService.sendMessage(model, history);
+        } catch (err: any) {
+          // If the error itself is the high-demand message, treat it as retryable
+          if (err.message?.includes('high demand') && attempts < MAX_RETRIES) {
+            await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+            continue;
+          }
+          throw err; // Re-throw non-retryable errors
+        }
+
+        if (responseText.includes('high demand') && attempts < MAX_RETRIES) {
+          // High demand — wait and silently retry, keep ThinkingIndicator visible
+          await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+          continue;
+        }
+        break; // Got a real response
+      }
 
       if (isGuest) {
         const aiMsg = createLocal('assistant', responseText, conv!.id, user.id);
@@ -426,10 +454,8 @@ export default function ChatView({ conversationId, onToggleSidebar, onOpenSettin
             <div className="w-8 h-8 rounded-full bg-[#3d81e3]/20 border border-[#3d81e3]/30 flex flex-shrink-0 items-center justify-center text-[#3d81e3] mt-1">
               <Bot size={16} />
             </div>
-            <div className="liquid-glass bg-white/5 rounded-2xl rounded-bl-sm px-5 py-4 border border-white/10 flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-white/50 animate-bounce" style={{ animationDelay: '0ms' }} />
-              <span className="w-2 h-2 rounded-full bg-white/50 animate-bounce" style={{ animationDelay: '150ms' }} />
-              <span className="w-2 h-2 rounded-full bg-white/50 animate-bounce" style={{ animationDelay: '300ms' }} />
+            <div className="liquid-glass bg-white/5 rounded-2xl rounded-bl-sm px-5 py-4 border border-white/10">
+              <ThinkingIndicator />
             </div>
           </motion.div>
         )}
